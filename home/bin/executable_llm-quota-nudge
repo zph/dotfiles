@@ -1,13 +1,17 @@
 #!/usr/bin/env -S bun run --install=force
 
+import { constants } from "node:os";
+
 const [provider, model, ...extra] = Bun.argv.slice(2);
+const all = provider === "all";
 
 // NUDGE-003
 if (
-  (provider !== "claude" && provider !== "codex" && provider !== "agy") ||
+  (!all && provider !== "claude" && provider !== "codex" && provider !== "agy") ||
+  (all && model !== undefined) ||
   model === "" || model?.startsWith("-") || extra.length
 ) {
-  console.error("Usage: llm-quota-nudge {claude|codex|agy} [model]");
+  console.error("Usage: llm-quota-nudge all | {claude|codex|agy} [model]");
   process.exit(2);
 }
 
@@ -35,19 +39,41 @@ const commands = {
 const path = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
   .filter(Boolean).join(":");
 
-try {
-  const child = Bun.spawn(commands[provider], {
-    cwd: "/tmp",
-    env: { ...process.env, PATH: path },
-    stdin: "ignore",
-    stdout: "inherit",
-    stderr: "inherit",
+let active;
+let interrupted;
+for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    interrupted = signal;
+    active?.kill(signal);
   });
-  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) {
-    process.on(signal, () => child.kill(signal));
-  }
-  process.exit(await child.exited);
-} catch (error) {
-  console.error(`llm-quota-nudge: ${error instanceof Error ? error.message : error}`);
-  process.exit(error?.code === "ENOENT" ? 127 : 1);
 }
+
+async function nudge(name) {
+  try {
+    active = Bun.spawn(commands[name], {
+      cwd: "/tmp",
+      env: { ...process.env, PATH: path },
+      stdin: "ignore",
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    const code = await active.exited;
+    if (all && code !== 0) console.error(`llm-quota-nudge: ${name} exited with status ${code}`);
+    return code;
+  } catch (error) {
+    console.error(`llm-quota-nudge: ${name}: ${error instanceof Error ? error.message : error}`);
+    return error?.code === "ENOENT" ? 127 : 1;
+  } finally {
+    active = undefined;
+  }
+}
+
+// NUDGE-006
+const providers = all ? Object.keys(commands) : [provider];
+let exitCode = 0;
+for (const name of providers) {
+  const code = await nudge(name);
+  if (interrupted) process.exit(128 + constants.signals[interrupted]);
+  exitCode ||= code;
+}
+process.exit(exitCode);
