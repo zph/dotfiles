@@ -1,1 +1,1 @@
-- Use Bun for scripting.
+- Work directly on `master` for this repository. Create a branch only when explicitly requested.
