@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
-
-# Script to run git-update.go
-
+# `git update`: build home/bin/bins/git-update and run it in the caller's directory. GITUPDATE-018
 set -euo pipefail
 
-GO_FILE="$HOME/bin/bins/git-update/main.go"
+script="${BASH_SOURCE[0]}"
+while [ -L "$script" ]; do
+  target="$(readlink "$script")"
+  case "$target" in
+    /*) script="$target" ;;
+    *) script="$(dirname "$script")/$target" ;;
+  esac
+done
+src="$(cd "$(dirname "$script")/../bins/git-update" && pwd)"
 
-# Check if the Go file exists
-if [ ! -f "$GO_FILE" ]; then
-    echo "Error: Go file not found at $GO_FILE"
-    exit 1
-fi
+cache="${XDG_CACHE_HOME:-}"
+case "$cache" in
+  /*) ;;
+  *) cache="$HOME/.cache" ;;
+esac
+cache="$cache/git-update"
+mkdir -p "$cache"
 
-exec go run "$GO_FILE" "$@"
+tmp="$(mktemp -d "$cache/build.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+# -buildvcs=false: a caller's GIT_DIR must not break the build.
+env -u GOFLAGS -u GOOS -u GOARCH GOENV=off GOWORK=off GOTOOLCHAIN=local \
+  go build -C "$src" -buildvcs=false -o "$tmp/git-update" .
+mv -f "$tmp/git-update" "$cache/git-update"
+rmdir "$tmp"
+trap - EXIT
+exec "$cache/git-update" "$@"

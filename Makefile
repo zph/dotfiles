@@ -41,3 +41,16 @@ test-llm-quota-nudge: ## Run the quota nudge tests with stub CLIs
 	  bun test tests/llm-quota-nudge_test.ts > "$$log" 2>&1; rc=$$?; \
 	  grep -E '^\(fail\)|^ *[0-9]+ (pass|fail)' "$$log"; \
 	  echo "log: $$log (exit $$rc)"; exit $$rc
+
+GIT_UPDATE_LOG ?= $(or $(TMPDIR),/tmp)/git-update-test.log
+GIT_UPDATE_SRC := home/bin/bins/git-update
+
+.PHONY: test-git-update
+test-git-update: ## git-update vet, Go unit and blackbox tests (full log in GIT_UPDATE_LOG)
+	@export GOCACHE="$${GOCACHE:-$$(go env GOCACHE)}"; rc=0; \
+	  { go -C $(GIT_UPDATE_SRC) vet ./... || rc=1; \
+	    go -C $(GIT_UPDATE_SRC) test ./... || rc=1; \
+	    bun test tests/git-update_test.ts || rc=1; } > "$(GIT_UPDATE_LOG)" 2>&1; \
+	  grep -E '^\(fail\)|^\(skip\)|^--- FAIL|^FAIL|_test\.go:[0-9]+|^(vet: |\./)' "$(GIT_UPDATE_LOG)" | head -60; \
+	  grep -E '^ok |^ *[0-9]+ (pass|fail|skip)' "$(GIT_UPDATE_LOG)"; \
+	  echo "log: $(GIT_UPDATE_LOG) (exit $$rc)"; exit $$rc
